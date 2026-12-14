@@ -5454,7 +5454,7 @@ function TP_LIST(m){
   }
   return l.map(TP_CLEAN);
 }
-function PROTA_IDX(m){return PROTA_SUB.findIndex(n=>n===m||n.startsWith(m)||m.startsWith(n.split(' (')[0])||(/Agama/.test(m)&&/Agama/.test(n)))}
+function PROTA_IDX(m){return PROTA_SUB.findIndex(n=>n===m||n.startsWith(m)||m.startsWith(n.split(' (')[0])||(/Agama/.test(m)&&!/Kristen|Katolik|Hindu|Buddha|Budha|Konghucu/i.test(m)&&/Agama/.test(n)))}
 function autoDesc(sid,m){
   const s=S.students.find(x=>x.id===sid),g=S.grades[m];if(!s||!g)return '';
   const f=finalScore(sid,m);if(f==null)return '';
@@ -6495,21 +6495,35 @@ A.dapodikfile=async file=>{
 };
 A.kolomtp=()=>{
   const mp=UI.mapel,k=PROTA_IDX(mp);
-  if(k<0){toast('Prota untuk mapel ini belum tersedia. Tambahkan kolom penilaian secara manual.');return}
   const sm=S.settings.semester||'Ganjil',skip=/^(penilaian|asesmen|ulangan|cadangan|remedial|pengayaan|evaluasi|sts|sas|pts|pas)\b/i;
-  const mts=[];PROTA_ROWS.filter(r=>r[0]===k&&r[1]===sm&&!skip.test(r[2])).forEach(r=>{if(!mts.includes(r[2]))mts.push(r[2])});
-  if(!mts.length){toast('Tidak ada materi semester '+sm+' pada Prota mapel ini');return}
-  const ai=(typeof ATP_SUB!=='undefined')?ATP_SUB.findIndex(n=>n===PROTA_SUB[k]):-1;
+  const nm=x=>String(x||'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
   const ur=(M('atp').rows||[]).filter(r=>r.mapel===mp&&r.tp);
-  const tpOf=m=>{const nm=x=>String(x||'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim(),q=nm(m);
-    let l=ATP_ROWS.filter(r=>r[0]===ai&&(nm(r[1])===q||nm(r[1]).startsWith(q)||q.startsWith(nm(r[1])))).map(r=>r[2]);
+  const meta=(typeof RPP_META!=='undefined')&&RPP_META[mp];
+  let mts=[],ai=-1;
+  if(k>=0){
+    PROTA_ROWS.filter(r=>r[0]===k&&r[1]===sm&&!skip.test(r[2])).forEach(r=>{if(!mts.includes(r[2]))mts.push(r[2])});
+    ai=(typeof ATP_SUB!=='undefined')?ATP_SUB.findIndex(n=>n===PROTA_SUB[k]):-1;
+  }else{
+    /* mapel tanpa Prota bawaan (mis. Pendidikan Agama Kristen/Katolik): ambil materi dari ATP */
+    ai=(typeof ATP_SUB!=='undefined')?ATP_SUB.findIndex(n=>n===mp):-1;
+    if(meta&&meta.length){meta.filter(x=>x.sem===sm).forEach(x=>{if(!mts.includes(x.m))mts.push(x.m)})}
+    else{const all=[];ur.forEach(r=>{if(r.materi&&!all.includes(r.materi))all.push(r.materi)});
+      if(!all.length&&ai>=0)ATP_ROWS.filter(r=>r[0]===ai).forEach(r=>{if(!all.includes(r[1]))all.push(r[1])});
+      const half=Math.ceil(all.length/2);mts=sm==='Genap'?all.slice(half):all.slice(0,half)}
+  }
+  if(!mts.length){toast(k<0?'Materi untuk mapel ini belum ada. Isi dulu menu ATP, atau tambahkan kolom penilaian secara manual.':'Tidak ada materi semester '+sm+' pada Prota mapel ini');return}
+  const tpOf=m=>{const q=nm(m);
+    let l=ai>=0?ATP_ROWS.filter(r=>r[0]===ai&&(nm(r[1])===q||nm(r[1]).startsWith(q)||q.startsWith(nm(r[1])))).map(r=>r[2]):[];
     if(!l.length)l=ur.filter(r=>nm(r.materi)===q).map(r=>r.tp);return l};
-  const g=S.grades[mp]=S.grades[mp]||{cols:[],vals:{}};let n=0;
-  mts.forEach((m,i)=>{const ex=g.cols.find(c=>c.materi===m);if(ex){if(!(ex.tps||[]).length)ex.tps=tpOf(m);return}
+  const g=S.grades[mp]=S.grades[mp]||{cols:[],vals:{}};let n=0,rm=0;
+  /* buang kolom TP lama yang salah mapel / bukan materi mapel ini, selama belum berisi nilai */
+  const hasVal=c=>Object.values(g.vals||{}).some(v=>v&&v[c.id]!=null&&v[c.id]!=='');
+  g.cols=g.cols.filter(c=>{if(c.materi&&!mts.includes(c.materi)&&!hasVal(c)){rm++;return false}return true});
+  mts.forEach((m,i)=>{const ex=g.cols.find(c=>c.materi===m);if(ex){ex.tps=tpOf(m);ex.name=ex.name||'TP'+(i+1);return}
     const c={id:uid(),name:'TP'+(i+1),type:'Formatif',tgl:'',materi:m,tps:tpOf(m)};
     const at=g.cols.findIndex(x=>/^(STS|SAS)$/.test(x.name));if(at>=0)g.cols.splice(at,0,c);else g.cols.push(c);n++});
   ['STS','SAS'].forEach(nm=>{if(!g.cols.some(c=>c.name===nm)){g.cols.push({id:uid(),name:nm,type:'Sumatif',tgl:''});n++}});
-  touch('grades');render(true);toast(n?n+' kolom ditambahkan: TP1–TP'+mts.length+', STS, SAS (materi tampil di bawah judul kolom).':'Kolom sudah lengkap');
+  touch('grades');render(true);toast((n||rm)?n+' kolom ditambahkan'+(rm?', '+rm+' kolom TP lama yang tidak sesuai dihapus':'')+' (materi tampil di bawah judul kolom).':'Kolom sudah lengkap');
 };
 A.descedit=t=>{
   const sid=t.dataset.sid,mp=UI.mapel,s=S.students.find(x=>x.id===sid);if(!s)return;
