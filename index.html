@@ -3984,6 +3984,11 @@ function reg(sub,cpTxt,items){
     BAHAN[sub][it.m]={u:it.u,c:it.c,r:it.r};
   });
   RPP_META[sub]=meta;
+  /* Program Tahunan: materi + JP dari modul, ditambah baris penilaian sumatif tiap materi */
+  if(typeof PROTA_SUB!=='undefined'&&typeof PROTA_ROWS!=='undefined'&&!PROTA_SUB.includes(sub)){
+    PROTA_SUB.push(sub);const pi=PROTA_SUB.length-1;
+    meta.forEach(mt=>{const jp=mt.jp.reduce((a,b)=>a+b,0);PROTA_ROWS.push([pi,mt.sem,mt.m,'',String(jp)]);PROTA_ROWS.push([pi,mt.sem,'Penilaian Sumatif: '+mt.m,'','2'])});
+  }
 }
 
 const KR=['Pendidikan Agama Kristen dan Budi Pekerti',
