@@ -5230,7 +5230,7 @@ function updAttTotals(){
 V.grades=it=>{
   if(!S.students.length)return needStu();
   const mp=UI.mapel&&S.settings.mapel.includes(UI.mapel)?UI.mapel:(UI.mapel=S.settings.mapel[0]);const g=S.grades[mp]||{cols:[],vals:{}};
-  let h=`<div class="toolbar">${selMapel()}<button class="btn" data-act="addcol" style="align-self:flex-end">${ico('plus')}Tambah penilaian</button><button class="btn soft" data-act="kolomtp" style="align-self:flex-end">${ico('up')}Susun Kolom TP, STS, SAS dari Prota</button><span class="grow"></span><span class="muted" style="align-self:flex-end">KKM ${S.settings.kkm} · bobot formatif ${S.settings.bobotF}% / sumatif ${S.settings.bobotS}%</span></div>`;
+  let h=`<div class="toolbar">${selMapel()}<button class="btn" data-act="addcol" style="align-self:flex-end">${ico('plus')}Tambah penilaian</button><button class="btn soft" data-act="kolomtp" style="align-self:flex-end">${ico('up')}Susun Kolom TP, STS, SAS dari Prota</button><button class="btn soft" data-act="nilaipaste" style="align-self:flex-end">${ico('paste')}Tempel Nilai dari Excel</button><span class="grow"></span><span class="muted" style="align-self:flex-end">KKM ${S.settings.kkm} · bobot formatif ${S.settings.bobotF}% / sumatif ${S.settings.bobotS}%</span></div>`;
   if(!g.cols.length)return h+`<div class="tablewrap">${empty('Belum ada penilaian untuk mata pelajaran ini. Tambahkan kolom penilaian, misalnya Formatif 1 atau PTS.')}</div>`;
   h+=`<div class="tablewrap"><table class="tbl"><thead><tr><th class="num sticky1">No</th><th class="sticky1" style="left:40px">Nama</th>${g.cols.map(c=>`<th class="num" style="min-width:96px"${c.materi?` title="${esc(c.materi)}"`:''}>${esc(c.name)}${c.materi?`<div class="muted" style="font-size:10px;font-weight:400;max-width:110px;white-space:normal">${esc(c.materi.length>34?c.materi.slice(0,33)+'…':c.materi)}</div>`:''}<br><span class="pill lav">${esc(c.type)}</span> <button class="x noprint" style="width:22px;height:22px;border:0;background:transparent" data-act="delcol" data-cid="${c.id}" aria-label="Hapus kolom ${esc(c.name)}">${ico('trash')}</button></th>`).join('')}<th class="num">Nilai Akhir</th><th class="num">Predikat</th><th class="num">Status</th><th class="num">Capaian</th><th style="min-width:300px">Deskripsi Capaian <span class="muted" style="font-weight:400">(klik untuk mengubah)</span></th></tr></thead><tbody>`;
   S.students.forEach((s,i)=>{
@@ -6268,6 +6268,60 @@ A.rekapcetak=()=>{
   const html='<!DOCTYPE html><html lang="id"><head><meta charset="utf-8"><title>Rekapitulasi Rapot Kelas '+E(kl)+'</title><style>'+RAPOR_BG_CSS+css+'</style></head><body>'+raporBg(st)+'<div class="sheetw"><table class="wrap"><thead><tr><td class="sp1"></td></tr></thead><tbody><tr><td class="bdy">'+head+tbl+ttd+'</td></tr></tbody><tfoot><tr><td class="sp2"></td></tr></tfoot></table></div></body></html>';
   saveFile('Rekapitulasi-Rapot-Kelas-'+String(kl).replace(/[^\p{L}\p{N}]+/gu,'-')+'.html',html).then(ok=>{if(ok)toast('Rekapitulasi disimpan. Buka berkasnya, lalu cetak (Ctrl+P) dengan kertas A4 landscape.')});
 };
+/* ---------- tempel nilai dari Excel ---------- */
+const NP_NORM=x=>String(x||'').toLowerCase().replace(/[^a-z0-9]/g,'');
+const NP_NUM=x=>{x=String(x==null?'':x).trim().replace(/%$/,'');if(!x)return null;if(x.includes(',')&&x.includes('.'))x=x.replace(/\./g,'');x=x.replace(',','.');const n=+x;return isFinite(n)?n:NaN};
+function NP_PARSE(text){return String(text).split(/\r?\n/).filter(l=>l.trim()!=='').map(l=>l.split(/\t|;/).map(c=>c.trim().replace(/^"(.*)"$/,'$1')))}
+A.nilaipaste=()=>{
+  const mp=UI.mapel;if(!mp)return;
+  dialog({title:'Tempel Nilai dari Excel - '+mp,body:`<p class="muted" style="margin:0 0 8px">Di Excel, blok tabel nilai, salin (Ctrl+C), lalu tempel di bawah. Boleh memuat kolom <b>No</b>, kolom <b>Nama</b>, dan baris judul. Nama dicocokkan otomatis dengan daftar murid. Tanpa kolom nama, nilai diisi menurut urutan absen. Judul kolom yang belum ada otomatis dibuat sebagai kolom penilaian baru, dan jika tidak ada baris judul, nilai masuk ke kolom yang sudah ada dari kiri.</p><textarea id="npBox" rows="9" style="width:100%;box-sizing:border-box;font-family:monospace;font-size:12px" placeholder="No&#9;Nama&#9;Formatif 1&#9;Formatif 2&#9;PTS&#10;1&#9;Ahmad Fauzan&#9;85&#9;90&#9;88"></textarea>`,
+   actions:[{label:'Batal'},{label:'Isi Nilai',fn:sc=>{
+     const rows=NP_PARSE(sc.querySelector('#npBox').value);if(!rows.length){toast('Belum ada data ditempel');return false}
+     const g=S.grades[mp]=S.grades[mp]||{cols:[],vals:{}};g.vals=g.vals||{};
+     const isTxt=x=>x!==''&&Number.isNaN(NP_NUM(x));
+     const w=Math.max(...rows.map(r=>r.length));
+     // kolom nama = kolom pertama yang sebagian besar isinya teks
+     let nameCol=-1;const body=rows.length>1?rows.slice(1):rows;
+     for(let c=0;c<w;c++){const cells=body.map(r=>r[c]).filter(x=>x!=null&&x!=='');if(cells.length&&cells.filter(isTxt).length>=cells.length*.6){nameCol=c;break}}
+     let hdr=null,start=0;
+     const first=rows[0];
+     const hasHdr=first.some((x,c)=>c!==nameCol&&isTxt(x)&&!/^\d/.test(x))||(nameCol>=0&&/^nama/i.test(first[nameCol]||''));
+     if(hasHdr){hdr=first;start=1}
+     const scoreCols=[];for(let c=0;c<w;c++){if(c===nameCol)continue;const cells=rows.slice(start).map(r=>r[c]).filter(x=>x!=null&&x!=='');if(!cells.length)continue;if(hdr&&/^(no|nomor|nis|nisn|nipd|absen)\.?$/i.test(NP_NORM(hdr[c]||'')))continue;if(cells.filter(x=>!Number.isNaN(NP_NUM(x))).length>=cells.length*.6)scoreCols.push(c)}
+     if(!hasHdr&&nameCol<0&&scoreCols.length&&w>scoreCols.length+0){}
+     if(!scoreCols.length){toast('Tidak ditemukan kolom nilai (angka)');return false}
+     if(nameCol<0&&!hasHdr&&scoreCols.length>0){/* kolom pertama bisa berupa No: buang bila berurutan 1..n */const c0=scoreCols[0],seq=rows.every((r,i)=>+r[c0]===i+1);if(seq&&scoreCols.length>1)scoreCols.shift()}
+     // petakan ke kolom penilaian
+     const typeOf=n=>/pts|sts|tengah/i.test(n)?'PTS':/pas|sas|akhir/i.test(n)?'PAS':/sumatif|sm|tp/i.test(n)?'Sumatif':'Formatif';
+     const colMap=[];let created=0;
+     scoreCols.forEach((c,k)=>{
+       let col=null;
+       if(hdr&&hdr[c]){col=g.cols.find(x=>NP_NORM(x.name)===NP_NORM(hdr[c]));if(!col){col={id:uid(),name:hdr[c],type:typeOf(hdr[c]),tgl:''};g.cols.push(col);created++}}
+       else col=g.cols[k];
+       if(col)colMap.push([c,col])});
+     if(!colMap.length){toast('Belum ada kolom penilaian. Tambahkan kolom dulu, atau sertakan baris judul.');return false}
+     const stu=S.students,byName={};stu.forEach(s=>{byName[NP_NORM(s.nama)]=s});
+     let filled=0,missing=[],touched=new Set();
+     rows.slice(start).forEach((r,i)=>{
+       let s=null;
+       if(nameCol>=0){const key=NP_NORM(r[nameCol]);s=byName[key]||stu.find(x=>{const a=NP_NORM(x.nama);return key&&(a.startsWith(key)||key.startsWith(a))});if(!s){if(r[nameCol])missing.push(r[nameCol]);return}}
+       else s=stu[i];
+       if(!s)return;
+       colMap.forEach(([c,col])=>{const n=NP_NUM(r[c]);if(n==null||Number.isNaN(n))return;g.vals[s.id]=g.vals[s.id]||{};g.vals[s.id][col.id]=Math.max(0,Math.min(100,n));filled++;touched.add(s.id)})});
+     touch('grades');setTimeout(()=>{render(true);toast(filled+' nilai terisi untuk '+touched.size+' murid'+(created?' · '+created+' kolom baru':'')+(missing.length?' · tidak cocok: '+missing.slice(0,3).join(', ')+(missing.length>3?' dst.':''):''))},0);
+   }}]});
+};
+document.addEventListener('paste',e=>{
+  const t=e.target;if(!t||!t.classList||!t.classList.contains('gc'))return;
+  const text=(e.clipboardData||window.clipboardData).getData('text');
+  if(!/[\t\n]/.test(text.trim()))return;
+  e.preventDefault();
+  const rows=NP_PARSE(text),mp=t.dataset.gm,g=S.grades[mp];if(!g)return;
+  const trs=[...document.querySelectorAll('tr[data-sid]')],r0=trs.findIndex(x=>x.dataset.sid===t.dataset.sid),c0=g.cols.findIndex(c=>c.id===t.dataset.cid);
+  let filled=0;
+  rows.forEach((r,i)=>{const tr=trs[r0+i];if(!tr)return;r.forEach((x,j)=>{const col=g.cols[c0+j];if(!col)return;const n=NP_NUM(x);if(n==null||Number.isNaN(n))return;g.vals[tr.dataset.sid]=g.vals[tr.dataset.sid]||{};g.vals[tr.dataset.sid][col.id]=Math.max(0,Math.min(100,n));filled++})});
+  touch('grades');render(true);toast(filled+' nilai ditempel');
+});
 A.piketlib=()=>{
   if(!S.students.length){toast('Isi Data Identitas Peserta Didik dulu');return}
   const days=['Senin','Selasa','Rabu','Kamis','Jumat','Sabtu'].slice(0,+S.settings.hari===5?5:6);
